@@ -26,8 +26,8 @@ const CUR = { IQD: { dec: 0, sym: 'IQD', pre: false }, USD: { dec: 2, sym: '$', 
 
 /* ---------------- State ---------------- */
 const S = {
-  expenses: [], cats: [], settings: { ...DEFAULT_SETTINGS }, meta: {},
-  add: { amount: '', catId: null, subId: null, method: 'cash', date: today() },
+  expenses: [], transfers: [], cats: [], settings: { ...DEFAULT_SETTINGS }, meta: {},
+  add: { amount: '', catId: null, subId: null, method: 'cash', date: today(), kind: 'expense', from: 'online' },
   dash: { period: 'month', anchor: today(), from: addDays(today(), -29), to: today(), drill: null },
   hist: { q: '', status: '', cat: '', sub: '', method: '', range: 'all', from: '', to: '', min: '', max: '', limit: 150 },
   tab: 'add',
@@ -133,13 +133,40 @@ function renderAddDate() {
   $('#date-chip').classList.toggle('past', d !== today());
 }
 function renderAddMethod() { $$('#add-method button').forEach(b => b.classList.toggle('on', b.dataset.m === S.add.method)); }
-function renderAdd() { renderKeypad(); renderAmount(); renderAddCats(); renderAddDate(); renderAddMethod(); }
+function renderAddKind() {
+  const x = S.add.kind === 'transfer';
+  $$('#add-kind button').forEach(b => b.classList.toggle('on', b.dataset.kind === S.add.kind));
+  $('#add-cats').hidden = x; $('#add-subs').hidden = x; $('#add-xfer').hidden = !x;
+  $('#add-method').style.visibility = x ? 'hidden' : '';
+  $('#amount-card').classList.toggle('is-xfer', x);
+  if (x) {
+    const f = S.add.from, t = other(f);
+    $('#add-xfer').innerHTML = `<div class="xfer-row">
+        <div class="xfer-box ${f}"><span>From</span><b>${mLabel(f)}</b></div>
+        <button class="xfer-swap" id="xfer-swap" aria-label="Swap direction">⇄</button>
+        <div class="xfer-box ${t}"><span>To</span><b>${mLabel(t)}</b></div></div>
+      <div class="xfer-note">Moving money between your pockets — <b>not</b> counted as spending.</div>`;
+    $('#amount-card').style.setProperty('--cat', 'var(--gray)');
+    $('#add-cat-label').innerHTML = `⇄ Transfer · ${mWord(f)} → ${mWord(t)}`;
+    const notes = [...new Set(S.transfers.filter(e => e.note).sort((a, b) => b.createdAt.localeCompare(a.createdAt)).map(e => e.note))].slice(0, 8);
+    $('#note-list').innerHTML = notes.map(n => `<option value="${esc(n)}">`).join('');
+  } else renderAddSubs();
+}
+function renderAdd() { renderKeypad(); renderAmount(); renderAddCats(); renderAddDate(); renderAddMethod(); renderAddKind(); }
 
 async function saveAdd() {
   const amount = toMinor(S.add.amount);
   if (!amount) { shake($('#amount-card')); toast('Type an amount first'); return; }
-  if (!S.add.catId) { shake($('#add-cats')); toast('Pick a category'); return; }
   const now = new Date();
+  if (S.add.kind === 'transfer') {
+    const f = S.add.from;
+    const x = { id: uid(), kind: 'transfer', amount, method: f, to: other(f), note: $('#add-note').value.trim(), date: S.add.date || today(), createdAt: now.toISOString(), updatedAt: now.toISOString() };
+    await putExpenses([x]); S.transfers.push(x); requestPersist();
+    toast(`⇄ Moved ${fmt(amount)} · ${mWord(f)} → ${mWord(x.to)}`, 'Undo', async () => { await delExpense(x.id); S.transfers = S.transfers.filter(y => y.id !== x.id); refresh(); });
+    S.add.amount = ''; S.add.date = today(); S.add.kind = 'expense'; $('#add-note').value = '';
+    renderAmount(); renderAddDate(); renderAddKind(); return;
+  }
+  if (!S.add.catId) { shake($('#add-cats')); toast('Pick a category'); return; }
   const e = {
     id: uid(), amount, method: S.add.method, catId: S.add.catId, subId: S.add.subId || null,
     note: $('#add-note').value.trim(), date: S.add.date || today(),
@@ -187,7 +214,13 @@ const refundOf = e => Math.min(e.amount, Math.max(0, e.refunded || 0));
 const net = e => e.amount - refundOf(e);
 const isFullRefund = e => refundOf(e) >= e.amount;
 const isRefunded = e => refundOf(e) > 0;
-const sum = list => list.reduce((s, e) => s + net(e), 0);
+const sum = list => list.reduce((s, e) => s + (isXfer(e) ? 0 : net(e)), 0);
+/* Transfers: money moved between Cash and Online. Never counted as spending. e.method = from, e.to = to */
+const isXfer = e => e && e.kind === 'transfer';
+const other = m => m === 'cash' ? 'online' : 'cash';
+const mLabel = m => m === 'cash' ? '💵 Cash' : '💳 Online';
+const mWord = m => m === 'cash' ? 'Cash' : 'Online';
+function financeSplit(all) { S.transfers = all.filter(isXfer); S.expenses = all.filter(e => !isXfer(e)); }
 
 function renderDash() {
   const p = S.dash.period;
@@ -252,7 +285,7 @@ function renderDash() {
   }
 
   html += S.dash.drill ? drillCard(list, r) : categoryCard(list, total);
-  html += methodCard(list, total);
+  html += methodCard(list, total, r);
   html += trendCard(list, r, p);
   html += topCard(list);
   $('#dash-body').innerHTML = html;
@@ -346,7 +379,10 @@ function drillCard(list, r) {
   </div>`;
 }
 
-function methodCard(list, total) {
+function methodCard(list, total, r) {
+  const xs = r ? S.transfers.filter(e => inRange(e, r)) : [];
+  const o2c = xs.filter(e => e.method === 'online').reduce((s, e) => s + e.amount, 0), c2o = xs.filter(e => e.method === 'cash').reduce((s, e) => s + e.amount, 0);
+  const moved = xs.length ? `<div class="xfer-line"><span>⇄ Moved</span>${o2c ? `<b>${compact(o2c)}</b> Online → Cash` : ''}${o2c && c2o ? ' · ' : ''}${c2o ? `<b>${compact(c2o)}</b> Cash → Online` : ''}<button data-act="hist-xfers">View</button></div>` : '';
   const cash = sum(list.filter(e => e.method === 'cash')); const online = total - cash;
   const nc = list.filter(e => e.method === 'cash').length, no = list.length - nc;
   const pc = total ? Math.round(cash / total * 100) : 0;
@@ -355,7 +391,7 @@ function methodCard(list, total) {
     <div class="split-legend">
       <div class="split-item"><div class="t"><span class="dot" style="--c:var(--cash)"></span>💵 Cash</div><b>${fmtNum(cash)}</b><span>${pc}% · ${nc} expense${nc !== 1 ? 's' : ''}</span></div>
       <div class="split-item"><div class="t"><span class="dot" style="--c:var(--online)"></span>💳 Online</div><b>${fmtNum(online)}</b><span>${total ? 100 - pc : 0}% · ${no} expense${no !== 1 ? 's' : ''}</span></div>
-    </div></div>`;
+    </div>${moved}</div>`;
 }
 
 let trendData = null;
@@ -441,7 +477,17 @@ function histRange(h = S.hist) {
 function histFilter(h = S.hist) {
   const q = (h.q || '').trim().toLowerCase(); const r = histRange(h);
   const min = h.min ? toMinor(h.min) : null, max = h.max ? toMinor(h.max) : null;
-  return S.expenses.filter(e => {
+  const base = h.status === 'transfer' ? S.transfers : h.status ? S.expenses : [...S.expenses, ...S.transfers];
+  return base.filter(e => {
+    if (isXfer(e)) {
+      if (h.cat || h.sub) return false;
+      if (h.method && e.method !== h.method && e.to !== h.method) return false;
+      if (r && !inRange(e, r)) return false;
+      if (min !== null && e.amount < min) return false;
+      if (max !== null && e.amount > max) return false;
+      if (q && ![e.note, 'transfer', mWord(e.method), mWord(e.to), fromMinor(e.amount)].join(' ').toLowerCase().includes(q)) return false;
+      return true;
+    }
     if (h.status === 'active' && isRefunded(e)) return false;
     if (h.status === 'refunded' && !isRefunded(e)) return false;
     if (h.cat && e.catId !== h.cat) return false;
@@ -494,13 +540,22 @@ function renderHist() {
   const groups = []; let g;
   shown.forEach(e => { if (!g || g.date !== e.date) { g = { date: e.date, items: [] }; groups.push(g); } g.items.push(e); });
   const dayTotal = d => sum(list.filter(e => e.date === d));
-  const refunded = list.reduce((s, e) => s + refundOf(e), 0);
-  $('#hist-body').innerHTML = `<div class="hist-sum"><span><b>${list.length}</b> transaction${list.length !== 1 ? 's' : ''}${refunded ? ` · <span class="refund-txt">↩ ${fmtNum(refunded)}</span>` : ''}</span><span>Net <b class="num">${fmt(sum(list))}</b></span></div>` +
-    groups.map(g => `<div class="day"><div class="day-head"><span>${niceDate(g.date)}</span><span class="num">${fmtNum(dayTotal(g.date))}</span></div>
+  const refunded = list.reduce((s, e) => s + (isXfer(e) ? 0 : refundOf(e)), 0);
+  const moved = list.filter(isXfer).reduce((s, e) => s + e.amount, 0);
+  const onlyX = S.hist.status === 'transfer';
+  $('#hist-body').innerHTML = `<div class="hist-sum"><span><b>${list.length}</b> ${onlyX ? 'transfer' : 'transaction'}${list.length !== 1 ? 's' : ''}${refunded ? ` · <span class="refund-txt">↩ ${fmtNum(refunded)}</span>` : ''}${moved && !onlyX ? ` · <span class="xfer-txt">⇄ ${compact(moved)}</span>` : ''}</span><span>${onlyX ? `Moved <b class="num">${fmt(moved)}</b>` : `Spent <b class="num">${fmt(sum(list))}</b>`}</span></div>` +
+    groups.map(g => `<div class="day"><div class="day-head"><span>${niceDate(g.date)}</span><span class="num">${dayTotal(g.date) ? fmtNum(dayTotal(g.date)) : (g.items.every(isXfer) ? '⇄' : '0')}</span></div>
       <div class="day-list">${g.items.map(expRow).join('')}</div></div>`).join('') +
     (list.length > shown.length ? `<button class="btn block" data-act="more">Show more (${list.length - shown.length})</button>` : '');
 }
+function xferRow(e) {
+  return `<div class="exp hq is-xfer" data-xedit="${e.id}" role="button" tabindex="0">
+    <span class="cat-ico xfer-ico">⇄</span>
+    <span style="min-width:0"><div class="exp-t ellip">${mWord(e.method)} → ${mWord(e.to)}</div><div class="exp-n ellip">${esc(e.note || 'Transfer')}</div></span>
+    <span class="exp-a"><span class="xfer-amt">${fmtNum(e.amount)}</span><br><span class="badge xfer">⇄ Moved</span></span><span></span></div>`;
+}
 function expRow(e) {
+  if (isXfer(e)) return xferRow(e);
   const c = catById(e.catId); const s = subById(c, e.subId);
   const full = isFullRefund(e), part = isRefunded(e) && !full;
   const amt = full ? `<s class="muted">${fmtNum(e.amount)}</s>` : part ? `<s class="was">${fmtNum(e.amount)}</s>${fmtNum(net(e))}` : fmtNum(e.amount);
@@ -583,6 +638,7 @@ function openEdit(id) {
     <div class="chips wrap" id="e-subs"></div>
     <label class="form-l">Note</label>
     <input class="field" id="e-note" maxlength="80" value="${esc(e.note)}">
+    <button class="btn block xfer-convert" id="e-toxfer">⇄ This was a transfer, not spending</button>
     <div class="sheet-actions"><button class="btn danger" id="e-del">Delete</button><button class="btn primary" id="e-save">Save changes</button></div>`;
   openSheet(html, (sh, close) => {
     const drawCats = () => {
@@ -598,6 +654,7 @@ function openEdit(id) {
       else if (b.dataset.s) { st.subId = st.subId === b.dataset.s ? null : b.dataset.s; drawCats(); }
       else if (b.dataset.m) { st.method = b.dataset.m; drawCats(); }
       else if (b.id === 'e-refund') { close(); setTimeout(() => openRefund(e), 300); }
+      else if (b.id === 'e-toxfer') { close(); setTimeout(() => convertToTransfer(e), 300); }
       else if (b.id === 'e-unrefund') {
         const old = { refunded: e.refunded, refundedAt: e.refundedAt, refundNote: e.refundNote };
         Object.assign(e, { refunded: 0, refundedAt: null, refundNote: '', updatedAt: new Date().toISOString() });
@@ -617,6 +674,49 @@ function openEdit(id) {
     });
   });
 }
+/* Turn an expense that was really a move between Cash and Online into a transfer */
+async function convertToTransfer(e) {
+  const from = e.method, to = other(from);
+  const ok = await ask('Make this a transfer?', `${esc(fmt(e.amount))} will show as <b>${mWord(from)} → ${mWord(to)}</b> and stop counting as spending.`,
+    [{ label: `⇄ ${mWord(from)} → ${mWord(to)}`, value: from, cls: 'primary' }, { label: `⇄ ${mWord(to)} → ${mWord(from)}`, value: to, cls: 'primary' }]);
+  if (!ok) return;
+  const old = { ...e };
+  const x = { id: e.id, kind: 'transfer', amount: e.amount, method: ok, to: other(ok), note: e.note || catName(e.catId), date: e.date, createdAt: e.createdAt, updatedAt: new Date().toISOString() };
+  await putExpenses([x]); S.expenses = S.expenses.filter(y => y.id !== e.id); S.transfers.push(x); refresh();
+  toast(`⇄ Now a transfer · ${mWord(x.method)} → ${mWord(x.to)}`, 'Undo', async () => { await putExpenses([old]); S.transfers = S.transfers.filter(y => y.id !== old.id); S.expenses.push(old); refresh(); });
+}
+function openTransfer(id) {
+  const e = S.transfers.find(x => x.id === id); if (!e) return;
+  const st = { from: e.method };
+  const html = `<h3>⇄ Transfer</h3>
+    <div class="note" style="margin:0 4px 6px">Money moved between your pockets. It doesn't count as spending.</div>
+    <label class="form-l">Amount (${esc(S.settings.currency)})</label>
+    <input class="field num" id="x-amt" inputmode="${cur().dec ? 'decimal' : 'numeric'}" value="${fromMinor(e.amount)}" style="font-size:22px;font-weight:700">
+    <label class="form-l">Direction</label>
+    <div class="seg full" id="x-dir"><button data-f="online">💳 Online → 💵 Cash</button><button data-f="cash">💵 Cash → 💳 Online</button></div>
+    <label class="form-l">Date</label>
+    <input class="field" type="date" id="x-date" value="${e.date}">
+    <label class="form-l">Note</label>
+    <input class="field" id="x-note" maxlength="80" value="${esc(e.note)}">
+    <div class="sheet-actions"><button class="btn danger" id="x-del">Delete</button><button class="btn primary" id="x-save">Save changes</button></div>`;
+  openSheet(html, (sh, close) => {
+    const draw = () => $$('#x-dir button', sh).forEach(b => b.classList.toggle('on', b.dataset.f === st.from));
+    draw();
+    sh.addEventListener('click', async ev => {
+      const b = ev.target.closest('button'); if (!b) return;
+      if (b.dataset.f) { st.from = b.dataset.f; draw(); }
+      else if (b.id === 'x-save') {
+        const amount = toMinor($('#x-amt', sh).value); if (!amount) { shake($('#x-amt', sh)); return; }
+        Object.assign(e, { amount, method: st.from, to: other(st.from), date: $('#x-date', sh).value || e.date, note: $('#x-note', sh).value.trim(), updatedAt: new Date().toISOString() });
+        await putExpenses([e]); close(); toast('✓ Updated'); refresh();
+      } else if (b.id === 'x-del') {
+        await delExpense(e.id); S.transfers = S.transfers.filter(x => x.id !== e.id); close(); refresh();
+        toast('Transfer deleted', 'Undo', async () => { await putExpenses([e]); S.transfers.push(e); refresh(); });
+      }
+    });
+  });
+}
+
 /* One tap on ↩ in History = full refund (with Undo). Partial refunds: open the transaction → Refund. */
 async function quickRefund(id) {
   const e = S.expenses.find(x => x.id === id); if (!e || isRefunded(e)) return;
@@ -762,6 +862,7 @@ async function doCSV() {
   const rows = [['Date', 'Amount', 'Refunded', 'Net', 'Currency', 'Payment', 'Category', 'Subcategory', 'Note', 'Created']];
   [...S.expenses].sort((a, b) => a.date.localeCompare(b.date)).forEach(e => { const c = catById(e.catId);
     rows.push([e.date, fromMinor(e.amount), fromMinor(refundOf(e)), fromMinor(net(e)), S.settings.currency, e.method === 'cash' ? 'Cash' : 'Online', c?.name || '', subById(c, e.subId)?.name || '', e.note, e.createdAt]); });
+  [...S.transfers].sort((a, b) => a.date.localeCompare(b.date)).forEach(e => rows.push([e.date, fromMinor(e.amount), '0', '0', S.settings.currency, `${mWord(e.method)} → ${mWord(e.to)}`, 'Transfer (not spending)', '', e.note, e.createdAt]));
   const blob = new Blob(['﻿' + rows.map(r => r.map(q).join(',')).join('\r\n')], { type: 'text/csv' });
   await shareOrDownload(blob, `expenses-${today()}.csv`);
 }
@@ -769,7 +870,7 @@ async function eraseAll() {
   const ok = await ask('Erase all expenses?', `This deletes all <b>${S.expenses.length}</b> expenses on this device. Categories and settings stay. Make a backup first if unsure.`,
     [{ label: 'Back up first', value: 'backup', cls: 'primary' }, { label: 'Erase everything', value: 'erase', cls: 'danger' }]);
   if (ok === 'backup') return doBackup();
-  if (ok === 'erase') { await clearExpenses(); S.expenses = []; toast('All expenses erased'); refresh(); }
+  if (ok === 'erase') { await clearExpenses(); S.expenses = []; S.transfers = []; toast('All expenses erased'); refresh(); }
 }
 /* =====================================================================
    NAV + EVENTS
@@ -782,7 +883,7 @@ function showTab(tab) {
   refresh();
 }
 function refresh() {
-  if (S.tab === 'add') { renderAmount(); renderAddCats(); renderAddDate(); renderAddMethod(); }
+  if (S.tab === 'add') { renderAmount(); renderAddCats(); renderAddDate(); renderAddMethod(); renderAddKind(); }
   if (S.tab === 'dash') renderDash();
   if (S.tab === 'hist') { renderHistFilters(); renderHist(); }
   if (S.tab === 'set') renderSettings();
@@ -797,6 +898,8 @@ function bind() {
   ['pointerup', 'pointerleave', 'pointercancel'].forEach(ev => $('#keypad').addEventListener(ev, () => clearTimeout(holdT)));
   $('#add-cats').addEventListener('click', e => { const b = e.target.closest('[data-cat]'); if (!b) return; if (S.add.catId !== b.dataset.cat) S.add.subId = null; S.add.catId = b.dataset.cat; renderAddCats(); });
   $('#add-subs').addEventListener('click', e => { const b = e.target.closest('[data-sub]'); if (!b) return; S.add.subId = S.add.subId === b.dataset.sub ? null : b.dataset.sub; renderAddSubs(); });
+  $('#add-kind').addEventListener('click', e => { const b = e.target.closest('[data-kind]'); if (!b) return; S.add.kind = b.dataset.kind; if (S.add.kind === 'transfer') S.add.from = S.meta.lastFrom || 'online'; renderAddKind(); });
+  $('#add-xfer').addEventListener('click', e => { if (e.target.closest('#xfer-swap')) { S.add.from = other(S.add.from); S.meta.lastFrom = S.add.from; saveMeta(); renderAddKind(); } });
   $('#add-method').addEventListener('click', e => { const b = e.target.closest('[data-m]'); if (b) { S.add.method = b.dataset.m; renderAddMethod(); } });
   $('#add-date').addEventListener('change', e => { if (e.target.value) { S.add.date = e.target.value; renderAddDate(); } });
   $('#d-prev').onclick = () => { S.add.date = addDays(S.add.date, -1); renderAddDate(); };
@@ -840,8 +943,9 @@ function bind() {
 
   // Global delegated actions
   document.addEventListener('click', e => {
-    const b = e.target.closest('[data-qrefund],[data-act],[data-drill],[data-edit],[data-editcat],[data-move]'); if (!b || b.closest('.sheet') || !b.closest('#app-finance')) return;
+    const b = e.target.closest('[data-qrefund],[data-xedit],[data-act],[data-drill],[data-edit],[data-editcat],[data-move]'); if (!b || b.closest('.sheet') || !b.closest('#app-finance')) return;
     if (b.dataset.qrefund) return quickRefund(b.dataset.qrefund);
+    if (b.dataset.xedit) return openTransfer(b.dataset.xedit);
     if (b.dataset.drill) { S.dash.drill = b.dataset.drill; renderDash(); $('#dash-body').scrollIntoView({ block: 'start', behavior: 'smooth' }); return; }
     if (b.dataset.edit) return openEdit(b.dataset.edit);
     if (b.dataset.editcat) return openCatEditor(b.dataset.editcat);
@@ -854,6 +958,11 @@ function bind() {
     else if (a === 'go-hub-settings') { openApp('hub'); openHubSettings(); }
     else if (a === 'erase') eraseAll();
     else if (a === 'more') { S.hist.limit += 150; renderHist(); }
+    else if (a === 'hist-xfers') {
+      const r = periodRange(S.dash.period, S.dash.anchor);
+      Object.assign(S.hist, { q: '', status: 'transfer', cat: '', sub: '', method: '', range: 'custom', from: r.from, to: r.to, min: '', max: '', limit: 150 });
+      showTab('hist');
+    }
     else if (a === 'hist-cat' || a === 'hist-refunds') {
       const r = periodRange(S.dash.period, S.dash.anchor);
       Object.assign(S.hist, { q: '', status: a === 'hist-refunds' ? 'refunded' : '', cat: a === 'hist-cat' ? b.dataset.cat : '', sub: '', method: '', range: 'custom', from: r.from, to: r.to, min: '', max: '', limit: 150 });
@@ -882,7 +991,7 @@ async function financeInit() {
     }
     S.meta.addedWork = true; await saveMeta();
   }
-  S.expenses = await storeAll('expenses');
+  financeSplit(await storeAll('expenses'));
   S.add.catId = S.meta.lastCat || null;
   S.add.method = S.settings.defaultMethod === 'last' ? (S.meta.lastMethod || 'cash') : S.settings.defaultMethod;
   bind(); renderAdd();

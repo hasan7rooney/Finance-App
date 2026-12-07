@@ -4,7 +4,7 @@
    To add a new app later: add its tile in renderHub(), its markup in
    index.html, a new <app>.js file, and include it in doBackup/doRestore.
    ===================================================================== */
-const VERSION = '2.2.0';
+const VERSION = '2.3.0';
 
 function greeting() { const h = new Date().getHours(); return h < 5 ? 'Good night' : h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening'; }
 
@@ -13,9 +13,9 @@ function lastWalletLine() {
   return l ? `Last ${l.e.type === 'in' ? '+' : '−'}${compact(l.e.amount)} · ${niceDate(l.e.date)}` : 'No entries yet';
 }
 function gamesLine() {
-  const t = today(); const sd = gameData('sudoku'), wd = gameData('words');
-  const done = (sd.dailyDone === t ? 1 : 0) + (wd.daily && wd.daily.date === t && wd.daily.over ? 1 : 0);
-  return done === 2 ? 'Daily challenges done ✓' : `${2 - done} daily challenge${done === 1 ? '' : 's'} waiting · 8 games`;
+  const t = today(); const sd = gameData('sudoku'), wd = gameData('words'), bd = gameData('blocks');
+  const done = (sd.dailyDone === t ? 1 : 0) + (wd.daily && wd.daily.date === t && wd.daily.over ? 1 : 0) + (bd.dailyDone === t ? 1 : 0);
+  return done === 3 ? 'Daily challenges done ✓' : `${3 - done} daily challenge${3 - done === 1 ? '' : 's'} waiting · ${GAMES.length} games`;
 }
 function renderHub() {
   const now = new Date(); const t = today();
@@ -58,7 +58,7 @@ function renderHub() {
     <button class="app-tile games" data-open-app="games">
       <span class="tile-ico">🎮</span>
       <span class="wt-mid"><span class="tile-name">Games</span><span class="tile-sub">${gamesLine()}</span></span>
-      <span class="g-tile-chips">${['🟧', '🧩', '🔢', '🔤'].map(e => `<i>${e}</i>`).join('')}</span>
+      <span class="g-tile-chips">${['🧩', '💣', '🟪', '🖼️'].map(e => `<i>${e}</i>`).join('')}</span>
     </button>
     <div class="app-tile soon"><span class="tile-ico">✨</span><span class="tile-name">More apps</span><span class="tile-sub">Your next idea goes here</span></div>`;
 
@@ -107,7 +107,7 @@ async function doBackup() {
   const data = {
     app: 'hub', version: 2, exportedAt: new Date().toISOString(),
     hub: { settings: HUB.settings },
-    finance: { settings: S.settings, categories: S.cats, expenses: S.expenses },
+    finance: { settings: S.settings, categories: S.cats, expenses: [...S.expenses, ...S.transfers] },
     notes: { tags: N.tags, notes: N.notes },
     wallet: { wallets: W.wallets, entries: W.entries },
     games: G.data,
@@ -134,7 +134,7 @@ async function doRestore(file) {
       .map(e => ({ method: 'cash', note: '', subId: null, refunded: 0, createdAt: new Date().toISOString(), ...e }));
     const cats = data.finance.categories;
     if (mode === 'replace') {
-      await storeClear('expenses'); S.expenses = [];
+      await storeClear('expenses'); S.expenses = []; S.transfers = [];
       if (Array.isArray(cats) && cats.length) S.cats = cats;
       if (data.finance.settings) { const { theme, ...rest } = data.finance.settings; S.settings = { ...DEFAULT_SETTINGS, ...rest }; }
     } else if (Array.isArray(cats)) {
@@ -142,7 +142,7 @@ async function doRestore(file) {
         else bc.subs?.forEach(bs => { if (!ex.subs.find(s => s.id === bs.id)) ex.subs.push(bs); }); });
     }
     await putExpenses(clean);
-    const map = new Map(S.expenses.map(e => [e.id, e])); clean.forEach(e => map.set(e.id, e)); S.expenses = [...map.values()];
+    const map = new Map([...S.expenses, ...S.transfers].map(e => [e.id, e])); clean.forEach(e => map.set(e.id, e)); financeSplit([...map.values()]);
     await saveCats(); await saveSettings();
   }
   // notes

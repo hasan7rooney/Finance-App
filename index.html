@@ -53,11 +53,13 @@
       </div>
     </div>
     <div class="amount-card" id="amount-card">
+      <div class="seg kind-seg" id="add-kind"><button data-kind="expense" class="on">Expense</button><button data-kind="transfer">⇄ Transfer</button></div>
       <div class="amt-row"><div class="amt zero" id="add-amt">0</div><div class="amt-cur" id="add-cur">IQD</div></div>
       <div class="amt-cat" id="add-cat-label"></div>
     </div>
     <div class="cat-grid" id="add-cats"></div>
     <div class="chips" id="add-subs"></div>
+    <div class="xfer" id="add-xfer" hidden></div>
     <input id="add-note" class="field" placeholder="📝  Note (optional)" maxlength="80" enterkeyhint="done" list="note-list" autocomplete="off">
     <datalist id="note-list"></datalist>
     <div class="keypad" id="keypad"></div>
@@ -95,7 +97,7 @@
     </div>
     <div class="chips" id="h-active" hidden></div>
     <div class="seg full" id="h-status" style="margin-bottom:12px">
-      <button data-st="">All</button><button data-st="active">Active</button><button data-st="refunded">↩ Refunded</button>
+      <button data-st="">All</button><button data-st="active">Active</button><button data-st="refunded">↩ Refunded</button><button data-st="transfer">⇄ Transfers</button>
     </div>
     <div id="hist-body"></div>
   </section>
@@ -217,10 +219,15 @@
 <script src="notes.js"></script>
 <script src="wallet.js"></script>
 <script src="games.js"></script>
-<script src="g-2048.js"></script>
 <script src="g-blocks.js"></script>
-<script src="g-sudoku.js"></script>
 <script src="g-mines.js"></script>
+<script src="g-falling.js"></script>
+<script src="g-nonogram.js"></script>
+<script src="g-sudoku.js"></script>
+<script src="g-flow.js"></script>
+<script src="g-water.js"></script>
+<script src="g-solitaire.js"></script>
+<script src="g-2048.js"></script>
 <script src="g-words-data.js"></script>
 <script src="g-words.js"></script>
 <script src="g-snake.js"></script>

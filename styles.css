@@ -465,3 +465,35 @@ nav.tabs button{position:relative}
 .sheet .keypad{grid-template-rows:repeat(4,50px)}
 .sheet #we-sugg{margin:0 -16px 4px;padding:2px 16px}
 .sheet #we-sugg[hidden]{display:none}
+
+/* =====================================================================
+   v2.3 — Transfers (Cash ⇄ Online, never counted as spending)
+   ===================================================================== */
+.amount-card .kind-seg{position:absolute;top:10px;right:10px;z-index:2;padding:2px;border-radius:12px;background:color-mix(in srgb,var(--card2) 85%,transparent)}
+.amount-card .kind-seg button{padding:5px 10px;font-size:12.5px;border-radius:10px}
+.amount-card .kind-seg button.on[data-kind="transfer"]{background:var(--text);color:var(--bg)}
+.amount-card .amt-row{margin-top:26px}
+.amount-card.is-xfer{background:linear-gradient(135deg,color-mix(in srgb,var(--text) 12%,var(--card)) 0%,var(--card) 75%)}
+.xfer{margin-bottom:12px}
+.xfer[hidden]{display:none}
+.xfer-row{display:grid;grid-template-columns:1fr 52px 1fr;align-items:center;gap:8px}
+.xfer-box{background:var(--card);border-radius:18px;padding:14px 12px;box-shadow:var(--shadow);text-align:center;position:relative;overflow:hidden}
+.xfer-box::before{content:"";position:absolute;left:0;right:0;top:0;height:4px;background:var(--online)}
+.xfer-box.cash::before{background:var(--cash)}
+.xfer-box span{display:block;font-size:11.5px;font-weight:800;color:var(--muted);text-transform:uppercase;letter-spacing:.05em}
+.xfer-box b{display:block;font-size:17px;margin-top:4px}
+.xfer-swap{width:52px;height:52px;border-radius:50%;background:var(--text);color:var(--bg);font-size:22px;font-weight:800;box-shadow:0 6px 16px rgba(0,0,0,.2);transition:transform .25s}
+.xfer-swap:active{transform:rotate(180deg) scale(.92)}
+.xfer-note{text-align:center;font-size:12.5px;color:var(--text2);margin-top:10px}
+#add-cats[hidden],#add-subs[hidden]{display:none}
+.xfer-line{display:flex;align-items:center;flex-wrap:wrap;gap:4px 6px;margin-top:12px;padding:10px 12px;border-radius:14px;background:var(--card2);font-size:13px;color:var(--text2)}
+.xfer-line>span{font-weight:800;color:var(--text);margin-right:2px}
+.xfer-line b{color:var(--text)}
+.xfer-line button{margin-left:auto;color:var(--accent);font-weight:800;font-size:13px}
+.xfer-ico{background:var(--card2)!important;color:var(--text2);font-size:20px;font-weight:800}
+.exp.is-xfer .exp-t{color:var(--text2)}
+.xfer-amt{color:var(--text2)}
+.badge.xfer{background:var(--card2);color:var(--text2)}
+.xfer-txt{font-weight:700;color:var(--text2)}
+.xfer-convert{margin-top:14px;background:var(--card2);color:var(--text);padding:13px}
+#h-status button{padding:7px 4px;font-size:13px}

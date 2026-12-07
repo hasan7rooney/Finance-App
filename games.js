@@ -43,13 +43,15 @@ function renderShelf() {
   const t = today();
   const sd = gameData('sudoku'), wd = gameData('words');
   if (wd.streak && wd.lastDailyWin && wd.lastDailyWin < addDays(t, -1)) { wd.streak = 0; gamesSave(); } // missed a day
-  const sDone = sd.dailyDone === t, wDone = wd.daily && wd.daily.date === t && wd.daily.over;
+  const bd = gameData('blocks');
+  const sDone = sd.dailyDone === t, wDone = wd.daily && wd.daily.date === t && wd.daily.over, bDone = bd.dailyDone === t;
   $('#g-daily').innerHTML = `
     <div class="g-daily">
-      <div class="g-daily-head"><span>🏆 Today's challenges</span><span class="sub">${(sDone ? 1 : 0) + (wDone ? 1 : 0)}/2 done</span></div>
-      <div class="g-daily-row">
-        <button class="g-dchip ${sDone ? 'done' : ''}" data-play="sudoku" data-daily="1"><span class="e">🔢</span><span><b>Daily Sudoku</b><small>${sDone ? 'Solved ✓' : 'Medium · same puzzle all day'}</small></span></button>
-        <button class="g-dchip ${wDone ? 'done' : ''}" data-play="words" data-daily="1"><span class="e">🔤</span><span><b>Daily Word</b><small>${wDone ? (wd.daily.won ? 'Got it ✓' : 'Tomorrow 🙂') : '6 tries · new word daily'}</small></span></button>
+      <div class="g-daily-head"><span>🏆 Today's challenges</span><span class="sub">${(sDone ? 1 : 0) + (wDone ? 1 : 0) + (bDone ? 1 : 0)}/3 done</span></div>
+      <div class="g-daily-row three">
+        <button class="g-dchip ${bDone ? 'done' : ''}" data-play="blocks" data-daily="1"><span class="e">🧩</span><span><b>Blocks</b><small>${bDone ? `Best ${(bd.dailyBest?.score || 0).toLocaleString()} ✓` : 'Daily board'}</small></span></button>
+        <button class="g-dchip ${sDone ? 'done' : ''}" data-play="sudoku" data-daily="1"><span class="e">🔢</span><span><b>Sudoku</b><small>${sDone ? 'Solved ✓' : 'Medium'}</small></span></button>
+        <button class="g-dchip ${wDone ? 'done' : ''}" data-play="words" data-daily="1"><span class="e">🔤</span><span><b>Word</b><small>${wDone ? (wd.daily.won ? 'Got it ✓' : 'Tomorrow 🙂') : '6 tries'}</small></span></button>
       </div>
       ${wd.streak ? `<div class="g-streak">🔥 Word streak: <b>${wd.streak}</b> day${wd.streak > 1 ? 's' : ''}</div>` : ''}
     </div>`;
@@ -100,13 +102,14 @@ function closeGame() {
   $('#app-games').classList.remove('playing');
   $('#g-over').hidden = true;
 }
-function showOver({ emoji = '🎉', title = 'Game over', lines = [], again, label = 'Play again' }) {
+function showOver({ emoji = '🎉', title = 'Game over', lines = [], again, label = 'Play again', alt }) {
   const o = $('#g-over');
   o.innerHTML = `<div class="g-over-card"><div class="g-over-emoji">${emoji}</div><h2>${esc(title)}</h2>
     ${lines.map(l => `<div class="g-over-line">${l}</div>`).join('')}
-    <div class="sheet-actions"><button class="btn" data-gact="shelf">Games</button>${again ? `<button class="btn primary" data-gact="again">${esc(label)}</button>` : ''}</div></div>`;
+    <div class="sheet-actions">${alt ? `<button class="btn" data-gact="alt">${esc(alt.label)}</button>` : '<button class="btn" data-gact="shelf">Games</button>'}${again ? `<button class="btn primary" data-gact="again">${esc(label)}</button>` : ''}</div></div>`;
   o.hidden = false;
   $('[data-gact="again"]', o)?.addEventListener('click', () => { o.hidden = true; again(); });
+  $('[data-gact="alt"]', o)?.addEventListener('click', () => { o.hidden = true; alt.fn(); });
 }
 
 /* ---------------- Nav ---------------- */
